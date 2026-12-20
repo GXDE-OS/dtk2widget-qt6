@@ -1,3 +1,12 @@
+dtk2widget6 (6:6.3.12) UNRELEASED; urgency=medium
+
+  * Wayland（以及其它没有 dxcb 平台窗口句柄）下，DAbstractDialog 的边框
+    被整窗的模糊背景层盖住，且主题边框只有 8% 不透明度，在白底上几乎
+    不可见（例如任务进度弹窗）；现在加一层最上方的透明边框覆盖层，并把
+    无平台阴影时的边框不透明度提高到至少 25%
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 20 Dec 2026 10:50:00 +0800
+
 dtk2widget6 (6:6.3.11) UNRELEASED; urgency=medium
 
   * DBaseExpand 的展开内容区（ContentLoader）背景改为透明：此前浅色主题写死

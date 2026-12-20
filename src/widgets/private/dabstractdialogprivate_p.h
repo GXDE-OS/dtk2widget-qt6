@@ -24,6 +24,7 @@
 
 class QLabel;
 class QBoxLayout;
+class QWidget;
 
 DWIDGET_BEGIN_NAMESPACE
 
@@ -52,6 +53,7 @@ private:
     QLabel* windowTitle = Q_NULLPTR;
     DPlatformWindowHandle *handle = Q_NULLPTR;
     DBlurEffectWidget *bgBlurWidget = Q_NULLPTR;
+    QWidget *borderOverlay = Q_NULLPTR;
 
     Q_DECLARE_PUBLIC(DAbstractDialog)
 };
@@ -59,4 +61,3 @@ private:
 DWIDGET_END_NAMESPACE
 
 #endif // DABSTRACTDIALOG_P_H
-

@@ -52,6 +52,44 @@ quint8 dialogBlurBackgroundAlpha(const QWidget *dialog)
                                          : DIALOG::BLUR_BACKGROUND_ALPHA_LIGHT);
 }
 
+// On Wayland (and any other platform without a dxcb-style window handle)
+// there is no platform-provided shadow or border.  The dialog paints its own
+// border, but the full-window blur child paints above it; keep a transparent
+// overlay on top that only draws the rounded border.
+class DDialogBorderOverlay : public QWidget
+{
+public:
+    explicit DDialogBorderOverlay(DAbstractDialog *dialog)
+        : QWidget(dialog)
+        , m_dialog(dialog)
+    {
+        setObjectName(QStringLiteral("DDialogBorderOverlay"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QColor border = m_dialog ? m_dialog->borderColor() : QColor();
+        if (!border.isValid())
+            border = QColor(0, 0, 0, DIALOG::BORDER_ALPHA_NO_SHADOW);
+        else if (border.alpha() < DIALOG::BORDER_ALPHA_NO_SHADOW)
+            border.setAlpha(DIALOG::BORDER_ALPHA_NO_SHADOW);
+
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(border, 1));
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                                DIALOG::BORDER_RADIUS, DIALOG::BORDER_RADIUS);
+    }
+
+private:
+    const DAbstractDialog *m_dialog;
+};
+
 } // namespace
 
 DAbstractDialogPrivate::DAbstractDialogPrivate(DAbstractDialog *qq):
@@ -132,6 +170,13 @@ void DAbstractDialogPrivate::init()
         bgBlurWidget->lower();
         bgBlurWidget->resize(q->size());
         bgBlurWidget->show();
+    }
+
+    if (!handle || DApplication::isWayland()) {
+        borderOverlay = new DDialogBorderOverlay(q);
+        borderOverlay->setGeometry(q->rect());
+        borderOverlay->show();
+        borderOverlay->raise();
     }
 
     q->resize(DIALOG::DEFAULT_WIDTH, DIALOG::DEFAULT_HEIGHT);
@@ -499,19 +544,25 @@ void DAbstractDialog::paintEvent(QPaintEvent *event)
     QPainter painter(this);
 
     if (!d->handle) {
-        painter.setPen(QPen(d->borderColor, DIALOG::BORDER_SHADOW_WIDTH));
+        const QRectF r(DIALOG::BORDER_SHADOW_WIDTH / 2.0, DIALOG::BORDER_SHADOW_WIDTH / 2.0,
+                       width() - DIALOG::BORDER_SHADOW_WIDTH, height() - DIALOG::BORDER_SHADOW_WIDTH);
         // 存在模糊背景层时，背景完全由该层负责绘制：X11(dxcb) 下它用 Source 合成
         // 直接决定窗口的最终透明度，Wayland 下它叠在自绘背景之上会造成二次叠加、
-        // 透明度骤降（浅色下实际接近 96%），因此这里不再重复填充背景，只补边框。
+        // 透明度骤降（浅色下实际接近 96%）。边框由最上层的 DDialogBorderOverlay
+        // 绘制，避免被模糊子控件盖住，所以这里只在没有该覆盖层时再自绘边框。
         if (!d->bgBlurWidget) {
+            painter.setPen(d->borderOverlay
+                    ? QPen(Qt::NoPen)
+                    : QPen(d->borderColor, DIALOG::BORDER_SHADOW_WIDTH));
             painter.setBrush(d->backgroundColor);
-        } else {
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.drawRoundedRect(r, DIALOG::BORDER_RADIUS, DIALOG::BORDER_RADIUS);
+        } else if (!d->borderOverlay) {
+            painter.setPen(QPen(d->borderColor, DIALOG::BORDER_SHADOW_WIDTH));
             painter.setBrush(Qt::NoBrush);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.drawRoundedRect(r, DIALOG::BORDER_RADIUS, DIALOG::BORDER_RADIUS);
         }
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        QRectF r(DIALOG::BORDER_SHADOW_WIDTH / 2.0, DIALOG::BORDER_SHADOW_WIDTH / 2.0,
-                 width() - DIALOG::BORDER_SHADOW_WIDTH, height() - DIALOG::BORDER_SHADOW_WIDTH);
-        painter.drawRoundedRect(r, DIALOG::BORDER_RADIUS, DIALOG::BORDER_RADIUS);
     } else if (!d->bgBlurWidget) {
         painter.fillRect(event->rect(), d->backgroundColor);
     }
@@ -541,6 +592,11 @@ void DAbstractDialog::resizeEvent(QResizeEvent *event)
     if (d->bgBlurWidget)
         d->bgBlurWidget->resize(event->size());
 
+    if (d->borderOverlay) {
+        d->borderOverlay->setGeometry(rect());
+        d->borderOverlay->raise();
+    }
+
     Q_EMIT sizeChanged(event->size());
 }
 
@@ -562,6 +618,11 @@ void DAbstractDialog::showEvent(QShowEvent *event)
     // A derived dialog may finish laying out after its last resize event.
     if (d->bgBlurWidget)
         d->bgBlurWidget->resize(size());
+
+    if (d->borderOverlay) {
+        d->borderOverlay->setGeometry(rect());
+        d->borderOverlay->raise();
+    }
 
     QDialog::showEvent(event);
 }

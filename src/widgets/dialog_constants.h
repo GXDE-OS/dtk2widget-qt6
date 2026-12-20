@@ -80,6 +80,9 @@ namespace DIALOG {
     const int DEFAULT_HEIGHT = 120;
     const int BORDER_SHADOW_WIDTH = 0;
     const int BORDER_RADIUS = 8;
+    // 没有平台阴影（Wayland / 非 dxcb）时，自绘边框至少保持这个不透明度，
+    // 否则浅色主题下 8% 的边框在白色背景上几乎看不见。
+    const int BORDER_ALPHA_NO_SHADOW = 64;
     // Compact dialogs use a cleaner neutral tint than DTK6's large 80% glass
     // surfaces, while preserving enough transparency for visible blur.
     const int BLUR_BACKGROUND_ALPHA_LIGHT = 199;  // 78%
