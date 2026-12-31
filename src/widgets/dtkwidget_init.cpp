@@ -13,18 +13,15 @@
 #include "dtkwidget_init_p.h"
 
 #include <stdlib.h>
-
-#include <string>
+#include <string.h>
 
 namespace {
 
-struct OriginalStyleOverride
-{
-    bool isSet = false;
-    std::string value;
-};
-
-OriginalStyleOverride g_originalStyleOverride;
+// 引导程序在 constructor(101) 阶段运行，早于本翻译单元中带动态构造函数的全局对象。
+// 这里不能用全局 std::string：进程继承到空的 QT_STYLE_OVERRIDE 时，对尚未构造的
+// std::string 赋值会在 std::string::_M_replace 中段错误，例如壁纸选择器一启动就崩溃。
+bool g_originalStyleOverrideSet = false;
+char *g_originalStyleOverride = nullptr;
 bool g_styleCaptured = false;
 
 __attribute__((constructor(101)))
@@ -33,8 +30,10 @@ void dtk2widget_qt6_bootstrap()
 {
     // 记录进入本库之前的值（可能未设置，也可能是用户/应用显式设置的）
     if (const char *value = getenv("QT_STYLE_OVERRIDE")) {
-        g_originalStyleOverride.isSet = true;
-        g_originalStyleOverride.value = value;
+        if (char *copy = strdup(value)) {
+            g_originalStyleOverrideSet = true;
+            g_originalStyleOverride = copy;
+        }
     }
     g_styleCaptured = true;
 
@@ -55,12 +54,12 @@ void restoreStyleOverride()
 
     // 仅当当前值仍是引导程序写入的 dlight2 时才还原，避免覆盖应用自己后来的设置
     const char *current = getenv("QT_STYLE_OVERRIDE");
-    if (!current || std::string(current) != "dlight2") {
+    if (!current || strcmp(current, "dlight2") != 0) {
         return;
     }
 
-    if (g_originalStyleOverride.isSet) {
-        setenv("QT_STYLE_OVERRIDE", g_originalStyleOverride.value.c_str(), 1);
+    if (g_originalStyleOverrideSet) {
+        setenv("QT_STYLE_OVERRIDE", g_originalStyleOverride, 1);
     } else {
         unsetenv("QT_STYLE_OVERRIDE");
     }
